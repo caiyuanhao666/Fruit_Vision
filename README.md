@@ -51,6 +51,11 @@
 - 成功运行 `turtlesim` 小海龟仿真与键盘控制节点。
 - 使用 `ros2 node list`、`ros2 topic list`、`ros2 topic echo /turtle1/cmd_vel` 验证节点与话题通信机制。
 
+### 7. ROS2 视觉—控制闭环验证
+
+- `vision_pub.py`：OpenCV + HSV 识别模拟绿色目标的中心坐标，通过 ROS2 Topic `/target_position` 发布 `geometry_msgs/Point`。
+- `turtle_follow.py`：订阅 `/target_position`，计算与画面中心偏差，发布 `/turtle1/cmd_vel` 控制小海龟转向或前进。
+- 实测效果：目标左右移动时，小海龟跟随目标方向转向，居中时前进，验证了“视觉感知 → ROS2 通信 → 控制输出”的完整链路。
 ---
 
 ## 三、模型对比实验数据

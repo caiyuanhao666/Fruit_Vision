@@ -56,6 +56,19 @@
 - `vision_pub.py`：OpenCV + HSV 识别模拟绿色目标的中心坐标，通过 ROS2 Topic `/target_position` 发布 `geometry_msgs/Point`。
 - `turtle_follow.py`：订阅 `/target_position`，计算与画面中心偏差，发布 `/turtle1/cmd_vel` 控制小海龟转向或前进。
 - 实测效果：目标左右移动时，小海龟跟随目标方向转向，居中时前进，验证了“视觉感知 → ROS2 通信 → 控制输出”的完整链路。
+
+### 8. 实验室感知沙盘 / 3D 数字孪生可视化
+
+- **演进过程：**
+  - **2.5D 透视沙盘**：用 OpenCV 将 YOLO 检测框映射为伪 3D 图标，带深度缩放、地面阴影、平滑滤波和轨迹尾迹。
+  - **多目标追踪 + 3D 线框版**：使用 YOLO `model.track()` 分配独立 track ID，加入 3D 线框盒、相机 FOV 视锥、FPS/TARGETS HUD 以及小面积 `person` 误检过滤。
+  - **真 3D 版（最终版）**：Python 端 YOLO11 多目标追踪 → WebSocket → 浏览器 Three.js 渲染真实造型 3D 资产。
+- **核心文件：**
+  - `tesla_view.py`：2.5D 沙盘原型（纯 OpenCV）。
+  - `tesla_view_v2.py`：多目标追踪 + 3D 线框盒版本。
+  - `tesla_3d_server.py`：YOLO11 多目标追踪，将类别、track ID、置信度、屏幕位置和启发式深度映射为 3D 世界坐标，通过 WebSocket 实时发送。
+  - `tesla_3d_view.html`：Three.js 程序化建模真实造型 3D 资产（人、椅子、桌子、笔记本、显示器、鼠标、手机等），支持视角旋转缩放、标签、轨迹平滑、桌面高度以及小物体视觉放大补偿。
+- **当前局限与后续升级：** 深度目前由框底位置 + 框面积启发式估算，后续可接入 Depth Anything V2 / MiDaS 或 RGB-D 相机实现真实测距与更准确的景深。
 ---
 
 ## 三、模型对比实验数据

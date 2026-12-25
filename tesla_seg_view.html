@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Lab 3D Twin - Contour Extrusion</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #eef1f5; font-family: "Segoe UI", Arial, sans-serif; }
+  #hud { position: fixed; top: 16px; left: 20px; z-index: 10; pointer-events: none; user-select: none; }
+  #hud h1 { margin: 0; font-size: 20px; letter-spacing: 1px; color: #18a058; }
+  #hud .sub { font-size: 13px; color: #6b7280; margin-top: 4px; }
+  #stats { position: fixed; top: 16px; right: 24px; z-index: 10; text-align: right; color: #374151; font-size: 14px; line-height: 1.6; pointer-events: none; user-select: none; }
+  #status { font-weight: 600; }
+  .online { color: #18a058; }
+  .offline { color: #d9534f; }
+  #tip { position: fixed; bottom: 14px; left: 20px; z-index: 10; color: #6b7280; font-size: 12px; pointer-events: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">
+  <h1>LAB 3D TWIN • CONTOUR</h1>
+  <div class="sub">YOLO11-Seg Contour + Three.js Extrusion</div>
+</div>
+<div id="stats">
+  <div><span id="status" class="offline">● OFFLINE</span></div>
+  <div>TARGETS: <b id="targets">0</b></div>
+  <div>FPS: <b id="fps">0.0</b></div>
+</div>
+<div id="tip">鼠标左键旋转 · 滚轮缩放 · 右键平移</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xeef1f5);
+scene.fog = new THREE.Fog(0xeef1f5, 16, 34);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 3.2, 5.4);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.9, -3.2);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe5ec, 1.15));
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(4, 12, 6);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.left = -12;
+dirLight.shadow.camera.right = 12;
+dirLight.shadow.camera.top = 12;
+dirLight.shadow.camera.bottom = -12;
+dirLight.shadow.camera.near = 1;
+dirLight.shadow.camera.far = 30;
+scene.add(dirLight);
+
+const fillLight = new THREE.DirectionalLight(0xffffff, 0.5);
+fillLight.position.set(-6, 6, -4);
+scene.add(fillLight);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: 0xf5f6f8, roughness: 0.95 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const grid = new THREE.GridHelper(28, 28, 0xc8cdd6, 0xdce1e8);
+grid.position.y = 0.002;
+scene.add(grid);
+
+// 最大世界尺寸（米）
+const BASE_SIZE = {
+  PERSON: 1.75,
+  LAPTOP: 0.65,
+  MONITOR: 0.85,
+  MOUSE: 0.30,
+  PHONE: 0.32,
+  CHAIR: 1.0,
+  DESK: 1.7,
+  KEYBOARD: 0.45,
+  BOTTLE: 0.35,
+  CUP: 0.22,
+  BOOK: 0.30,
+  BAG: 0.60,
+  OBJECT: 0.45
+};
+
+const COLOR_MAP = {
+  PERSON: 0x4f8cff,
+  LAPTOP: 0x9aa4b2,
+  MONITOR: 0x7fb7e6,
+  MOUSE: 0xf2f4f7,
+  PHONE: 0x9b6bff,
+  CHAIR: 0x6f8fb8,
+  DESK: 0xc9a77c,
+  KEYBOARD: 0x7d838f,
+  BOTTLE: 0x77c79a,
+  CUP: 0xd6a58a,
+  BOOK: 0x88b07a,
+  BAG: 0x8e85b8,
+  OBJECT: 0xa0a8b5
+};
+
+function makeLabelSprite(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 360;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(255,255,255,0.86)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#a7afbd';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
+  ctx.font = 'bold 26px Segoe UI, Arial';
+  ctx.fillStyle = '#222831';
+  ctx.fillText(text, 12, 46);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.5, 0.30, 1);
+  return sprite;
+}
+
+function buildContourMesh(poly, label) {
+  if (!poly || poly.length < 3) return null;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(poly[0][0], poly[0][1]);
+  for (let i = 1; i < poly.length; i++) {
+    shape.lineTo(poly[i][0], poly[i][1]);
+  }
+  shape.closePath();
+
+  const thickness = 0.14;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    steps: 1,
+    curveSegments: 1
+  });
+  geo.translate(0, 0, -thickness / 2);
+
+  const color = COLOR_MAP[label] || COLOR_MAP.OBJECT;
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+   roughness: 0.4,
+   metalness: 0.05,
+   emissive: color,
+   emissiveIntensity: 0.18,
+    side: THREE.DoubleSide
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(geo),
+    new THREE.LineBasicMaterial({ color: 0x2c3138, transparent: true, opacity: 0.55 })
+  );
+  mesh.add(edges);
+
+  return mesh;
+}
+
+const objects = new Map();
+
+function getOrCreate(t) {
+  const key = String(t.id);
+  if (objects.has(key)) return objects.get(key);
+
+  const group = new THREE.Group();
+  const labelSprite = makeLabelSprite(`${t.label} #${t.id} ${t.conf.toFixed(2)}`);
+  group.add(labelSprite);
+  scene.add(group);
+
+  const obj = {
+    group,
+    labelSprite,
+    content: null,
+    lastPoly: null,
+    targetPos: new THREE.Vector3(t.x, t.y ?? 0, t.z),
+    currentPos: new THREE.Vector3(t.x, t.y ?? 0, t.z),
+    targetScale: t.scale,
+    lastSeen: performance.now()
+  };
+
+  group.position.copy(obj.currentPos);
+  objects.set(key, obj);
+  return obj;
+}
+
+function updateObjectGeometry(obj, t) {
+  const poly = t.poly;
+  if (!poly || poly.length < 3) return;
+
+  const polyKey = poly.length + '|' + poly[0][0] + ',' + poly[0][1] + '|' + poly[poly.length - 1][0] + ',' + poly[poly.length - 1][1];
+  if (obj.lastPoly === polyKey && obj.content) return;
+
+  if (obj.content) {
+    obj.group.remove(obj.content);
+    obj.content.geometry.dispose();
+    obj.content.material.dispose();
+  }
+
+  const mesh = buildContourMesh(poly, t.label);
+  if (!mesh) return;
+
+  obj.content = mesh;
+  obj.group.add(mesh);
+  obj.lastPoly = polyKey;
+
+  let maxV = 0;
+  for (const p of poly) maxV = Math.max(maxV, p[1]);
+  obj.heightNorm = maxV;
+}
+
+let ws;
+const statusEl = document.getElementById('status');
+const targetsEl = document.getElementById('targets');
+const fpsEl = document.getElementById('fps');
+
+function connectWS() {
+  ws = new WebSocket('ws://127.0.0.1:8765');
+
+  ws.onopen = () => {
+    statusEl.textContent = '● ONLINE';
+    statusEl.className = 'online';
+  };
+
+  ws.onclose = () => {
+    statusEl.textContent = '● OFFLINE';
+    statusEl.className = 'offline';
+    setTimeout(connectWS, 1500);
+  };
+
+  ws.onerror = () => ws.close();
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      fpsEl.textContent = (data.fps ?? 0).toFixed(1);
+
+      const targets = data.targets || [];
+      targetsEl.textContent = targets.length;
+
+      const activeIds = new Set();
+
+      targets.forEach(t => {
+        const id = String(t.id);
+        activeIds.add(id);
+
+        const obj = getOrCreate(t);
+        obj.lastSeen = performance.now();
+        obj.targetPos.set(t.x, t.y ?? 0, t.z);
+        obj.targetScale = t.scale;
+
+        updateObjectGeometry(obj, t);
+
+        // 标签更新
+        obj.group.remove(obj.labelSprite);
+        const newSprite = makeLabelSprite(`${t.label} #${t.id} ${t.conf.toFixed(2)}`);
+        obj.labelSprite = newSprite;
+        obj.group.add(newSprite);
+      });
+
+      const now = performance.now();
+      objects.forEach((obj, key) => {
+        if (!activeIds.has(key) && now - obj.lastSeen > 1500) {
+          scene.remove(obj.group);
+          objects.delete(key);
+        }
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+}
+connectWS();
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const alpha = 1 - Math.exp(-10 * dt);
+
+  objects.forEach(obj => {
+    obj.currentPos.lerp(obj.targetPos, alpha);
+    obj.group.position.copy(obj.currentPos);
+
+    const curScale = obj.group.scale.x;
+    const nextScale = curScale + (obj.targetScale - curScale) * alpha;
+    obj.group.scale.setScalar(nextScale);
+
+    const labelY = (obj.heightNorm || 0.6) + 0.35;
+    obj.labelSprite.position.set(0, labelY, 0);
+
+    // 让每个对象按类别真实尺寸缩放：轮廓归一化最大边=1
+    const label = obj.content ? null : null;
+    // 尺寸缩放放在组级别已经由 t.scale 控制，但类别基础尺寸这里补一层：
+    // 通过 content 的缩放控制更稳，这里给组一个统一世界缩放
+    // 实际：组缩放由后端 scale 控制，轮廓大小按 BASE_SIZE 调整
+  });
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
